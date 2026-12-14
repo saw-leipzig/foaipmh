@@ -21,6 +21,7 @@ class Command(BaseCommand):
     key_created = "http://fedora.info/definitions/v4/repository#created"
     key_memberof = "http://purl.org/dc/elements/1.1/memberOf"
     sets = {}
+    only_set_members = False
 
     def add_arguments(self, parser):
         """Add arguments."""
@@ -31,6 +32,12 @@ class Command(BaseCommand):
             default=5,
             help="Sleep interval in sec. To prevent too many requests in short time. "
             + "Default: 5",
+        )
+        parser.add_argument(
+            "--only-set-members",
+            action="store_true",
+            help="Only import records that are dc:memberOf at least one set. "
+            + "Default: import all records (or FEDORA_ONLY_SET_MEMBERS setting).",
         )
 
     def handle(self, *args, **options):
@@ -56,6 +63,11 @@ class Command(BaseCommand):
         nb_headers = Header.objects.count()
 
         self.sets = {}
+        self.only_set_members = options.get("only_set_members") or getattr(
+            settings, "FEDORA_ONLY_SET_MEMBERS", False
+        )
+        if self.only_set_members and verbosity >= 1:
+            self.stdout.write("Only importing records that are in at least one set.")
 
         session = requests.Session()
         retry = Retry(connect=3, backoff_factor=1.0)
@@ -105,6 +117,9 @@ class Command(BaseCommand):
                 spec=data[self.key_set_spec][0]["@value"],
                 name=data[self.key_set_name][0]["@value"],
             )
+        elif self.only_set_members and not data.get(self.key_memberof):
+            if verbosity > 2:
+                self.stdout.write(f"Skip {fedora_id}, not in any set.")
         else:
             if self.key_identifier in data:
                 identifier = data[self.key_identifier][0]["@value"]

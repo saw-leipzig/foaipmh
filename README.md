@@ -30,6 +30,8 @@ future.
       "oai_dc": "https://example.org/vocabulary#dcmiRecord"
   }
 
+  FEDORA_ONLY_SET_MEMBERS = False # True: only import records in at least one set
+
   OAI_PMH = {
       "REPOSITORY_NAME": "REPO_NAME",
       "NUM_PER_PAGE": 200, # Default 100
@@ -60,6 +62,12 @@ future.
  entails an additional step after installation, see **Usage**.
 
 
+* `FEDORA_ONLY_SET_MEMBERS` (optional, default `False`) restricts the import to records that belong to at least one
+ OAI set, i.e. resources that have at least one `dc:memberOf` (`http://purl.org/dc/elements/1.1/memberOf`) value.
+ It does not matter which set a record is in. With the default, all records are imported. The same behavior can be
+ switched on for a single run with the `--only-set-members` argument (see **Usage**).
+
+
 * For the Docker-internal DB create an `.env.db` file with same info as in `local.py`:
   ```
   POSTGRES_USER=DB USER
@@ -83,7 +91,24 @@ future.
 ```$ docker-compose exec web python manage.py import```<br><br>
 **Arguments:**
   * `-s`/`--sleep`: Sleep between request to prevent timeout, default 5 (sec).
+  * `--only-set-members`: Only import records that are `dc:memberOf` at least one set. Default: import all records
+    (unless `FEDORA_ONLY_SET_MEMBERS = True` in `local.py`).
   * `-v {0,1,2,3}`/`--verbosity {0,1,2,3}`: Verbosity level, default 1, for cron set to 0.
+
+  Set definitions are always imported. Resources that are skipped are still traversed, so records in a set
+  are found even if their parent containers are not in a set themselves.
+
+
+* (**Optional**) The import only adds and updates records, it never removes them. After switching to
+`--only-set-members`, records from earlier full imports that are not in any set remain in the database. To remove
+them once, back up the database and run in `docker-compose exec web python manage.py shell`:
+  ```python
+  from django_oai_pmh.models import Header
+
+  stale = Header.objects.filter(sets__isnull=True)
+  print(stale.count())  # check first
+  stale.delete()        # or: stale.update(deleted=True) to report them to harvesters as deleted
+  ```
 
 
 * (**Optional**) To designate additional metadata formats for harvesting (besides CMDI/DCMI), make a copy of
